@@ -4,6 +4,7 @@ import java.net.URI;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.regex.Pattern;
 
 import jakarta.inject.Singleton;
 
@@ -21,6 +22,7 @@ import io.quarkus.runtime.configuration.ConfigurationException;
 public class OracleCloudClientFactory {
 
     private static final String REGION = "quarkus.oracle-cloud.region";
+    private static final Pattern REGION_ID = Pattern.compile("[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?");
 
     private final OracleCloudConfig config;
     private final BasicAuthenticationDetailsProvider authentication;
@@ -41,12 +43,19 @@ public class OracleCloudClientFactory {
      */
     public <C extends BaseSyncClient> C create(RegionalClientBuilder<?, C> builder, String service, Optional<URI> endpoint,
             String endpointProperty, BiConsumer<C, String> setRegion) {
+        Optional<String> region = config.region();
+        if (region.isPresent() && !REGION_ID.matcher(region.get()).matches()) {
+            throw new ConfigurationException(
+                    REGION + " must be a region identifier containing letters, digits and hyphens,"
+                            + " starting and ending with a letter or digit",
+                    Set.of(REGION));
+        }
         if (endpoint.isPresent()) {
             return create(builder, endpoint.get());
         }
         builder.httpProvider(httpProvider);
         C client = builder.build(authentication);
-        config.region().ifPresent(region -> setRegion.accept(client, region));
+        region.ifPresent(id -> setRegion.accept(client, id));
         if (client.getEndpoint() == null) {
             client.close();
             throw new ConfigurationException(
